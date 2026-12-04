@@ -8,9 +8,9 @@
 
 # GlassGloss
 
-**Select English. Press ⌃⌥⌘Space. Keep reading in Chinese.**
+**Select Chinese or English and press ⌃⌥⌘Space to translate.**
 
-GlassGloss brings English → Simplified Chinese translation to the page you're reading. A native macOS Liquid Glass panel opens beside the text. A sentence takes up a few lines. A long passage scrolls in place. **Esc** closes it.
+GlassGloss brings English ↔ Simplified Chinese translation to the page you're reading. A native macOS Liquid Glass panel opens beside the text. A sentence takes up a few lines. A long passage scrolls in place. **Esc** closes it.
 
 - **One shortcut** reads the selection in a compatible browser, PDF reader, or editor.
 - **On-device** translation uses Apple's installed models. No account, API key, upload, or translation history.
@@ -22,7 +22,7 @@ GlassGloss brings English → Simplified Chinese translation to the page you're 
 
 1. Download the ZIP, extract it, and open `Install.command`. You can also run `bash install.sh` from the extracted folder. The package is precompiled and installs into your user Library without sudo.
 2. In **Dictionary → Settings**, enable the new dictionaries. Quit and reopen Dictionary first if it was open during install.
-3. In **System Settings → General → Language & Region → Translation Languages**, download English and Simplified Chinese. Select an English sentence, then press **Control + Option + Command + Space**. If macOS asks for permission, authorize only the readers you use when **Choose Apps** is available.
+3. In **System Settings → General → Language & Region → Translation Languages**, download English and Simplified Chinese. Select a Chinese or English sentence, then press **Control + Option + Command + Space**. If macOS asks for permission, authorize only the readers you use when **Choose Apps** is available.
 
 The release is locally signed and **not Apple-notarized**. If your Mac blocks the prebuilt installer or service, use the source build below. [Apple's translation guide](https://support.apple.com/en-us/guide/mac-help/mchldd8b3c15/mac) · [Apple's permission guide](https://support.apple.com/en-us/149699)
 
@@ -31,7 +31,7 @@ The release is locally signed and **not Apple-notarized**. If your Mac blocks th
 | For | Included |
 | --- | --- |
 | Words and terms | Four native dictionaries for Dictionary.app and macOS Look Up: ECDICT, Google AI, MDN and Python. |
-| Sentences and passages | GlassGloss's on-device English → Simplified Chinese floating panel. |
+| Sentences and passages | GlassGloss's on-device English ↔ Simplified Chinese floating panel. |
 
 The installer preserves existing dictionaries with the same name or bundle ID. The dictionaries retain their [original licenses and attribution](docs/THIRD-PARTY.md). A scanned page needs a selectable text layer. When a reader does not expose its selection directly, GlassGloss uses its Copy command and updates the clipboard.
 

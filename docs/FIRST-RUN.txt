@@ -5,7 +5,7 @@ GlassGloss · 在 Mac 上查词和翻译
 2. 查单词：退出并重新打开“词典”，在“词典 → 设置”勾选新词库。
    先试查 embedding、API、GIL 或 semiconductor。
 3. 翻译整句：在“系统设置 → 通用 → 语言与地区 → 翻译语言”下载英语和简体中文。
-   回到原文选中英文，按 Control + Option + Command + 空格。
+   回到原文选中中文或英文，按 Control + Option + Command + 空格。
    如果系统询问选区或复制权限，只授权你需要使用的阅读器。
 
 只装词库：bash install.sh dictionaries

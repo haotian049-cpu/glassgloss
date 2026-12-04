@@ -32,7 +32,7 @@ final class TranslationPanel: NSPanel {
         super.init(contentRect: NSRect(x: pointer.x - 60, y: pointer.y - 12, width: width, height: 0),
                    styleMask: .borderless, backing: .buffered, defer: false)
 
-        title = "离线翻译为中文"
+        title = "中英离线翻译"
         isOpaque = false
         backgroundColor = .clear
         hasShadow = false
@@ -258,17 +258,53 @@ final class GlassGlossService: NSObject, NSApplicationDelegate, NSWindowDelegate
         if status != noErr { NSLog("GlassGloss hotkey registration failed: %d", status) }
     }
 
+    private func attribute(_ name: String, of element: AXUIElement) -> CFTypeRef? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else { return nil }
+        return value
+    }
+
+    private func selection(in element: AXUIElement) -> String? {
+        if let text = attribute(kAXSelectedTextAttribute, of: element) as? String, !text.isEmpty { return text }
+        if let range = attribute("AXSelectedTextMarkerRange", of: element) {
+            var string: CFTypeRef?
+            if AXUIElementCopyParameterizedAttributeValue(element, "AXStringForTextMarkerRange" as CFString, range, &string) == .success,
+               let text = string as? String, !text.isEmpty { return text }
+        }
+        return nil
+    }
+
+    // Invoke the frontmost reader's enabled Edit > Copy command, including for web selections.
+    private func pressCopy(in app: AXUIElement) -> Bool {
+        guard let bar = attribute(kAXMenuBarAttribute, of: app), CFGetTypeID(bar) == AXUIElementGetTypeID(),
+              let headings = attribute(kAXChildrenAttribute, of: bar as! AXUIElement) as? [AXUIElement] else { return false }
+        for heading in headings {
+            guard let menus = attribute(kAXChildrenAttribute, of: heading) as? [AXUIElement] else { continue }
+            for menu in menus {
+                guard let items = attribute(kAXChildrenAttribute, of: menu) as? [AXUIElement] else { continue }
+                for item in items {
+                    guard let key = attribute(kAXMenuItemCmdCharAttribute, of: item) as? String, key.lowercased() == "c",
+                          (attribute(kAXMenuItemCmdModifiersAttribute, of: item) as? NSNumber)?.intValue == 0,
+                          attribute(kAXEnabledAttribute, of: item) as? Bool == true else { continue }
+                    return AXUIElementPerformAction(item, kAXPressAction as CFString) == .success
+                }
+            }
+        }
+        return false
+    }
+
     private func translateFrontmostSelection() {
         guard !isCapturingSelection else { return }
         guard let frontmost = NSWorkspace.shared.frontmostApplication,
               frontmost.processIdentifier != ProcessInfo.processInfo.processIdentifier else {
-            showMessage("请回到原文，选中英文后按 ⌃⌥⌘空格。")
+            showMessage("请回到原文，选中文字后按 ⌃⌥⌘空格。")
             return
         }
         let pid = frontmost.processIdentifier
 
-        if AXIsProcessTrusted() {
-            let app = AXUIElementCreateApplication(pid)
+        let app = AXUIElementCreateApplication(pid)
+        let trusted = AXIsProcessTrusted()
+        if trusted {
             AXUIElementSetMessagingTimeout(app, 0.25)
             var focusedValue: CFTypeRef?
             if AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &focusedValue) == .success,
@@ -278,40 +314,43 @@ final class GlassGlossService: NSObject, NSApplicationDelegate, NSWindowDelegate
                 AXUIElementCopyAttributeValue(focused, kAXSubroleAttribute as CFString, &subrole)
                 guard subrole as? String != kAXSecureTextFieldSubrole else { return }
 
-                var selectedValue: CFTypeRef?
-                if AXUIElementCopyAttributeValue(focused, kAXSelectedTextAttribute as CFString, &selectedValue) == .success,
-                   let selection = selectedValue as? String,
-                   !selection.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    translateCapturedText(selection)
-                    return
+                var candidate: AXUIElement? = focused
+                for _ in 0..<12 {
+                    guard let element = candidate else { break }
+                    if let selection = selection(in: element), !selection.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        translateCapturedText(selection)
+                        return
+                    }
+                    guard let parent = attribute(kAXParentAttribute, of: element), CFGetTypeID(parent) == AXUIElementGetTypeID() else { break }
+                    candidate = (parent as! AXUIElement)
                 }
             }
         }
 
-        guard CGPreflightPostEventAccess() else {
-            showMessage("请允许翻译服务读取选中的文字。", offerPermission: true)
-            return
-        }
-
-        // Web and PDF readers may not expose selected text via accessibility.
-        // Send the standard Copy command to the app that owned the selection.
-        guard let eventSource = CGEventSource(stateID: .privateState),
-              let down = CGEvent(keyboardEventSource: eventSource, virtualKey: CGKeyCode(kVK_ANSI_C), keyDown: true),
-              let up = CGEvent(keyboardEventSource: eventSource, virtualKey: CGKeyCode(kVK_ANSI_C), keyDown: false) else {
-            showMessage("无法向当前应用发送复制命令。")
-            return
-        }
         let pasteboard = NSPasteboard.general
         guard pasteboard.accessBehavior != .alwaysDeny else {
             showMessage("系统禁止此服务读取剪贴板。请在系统设置的“隐私与安全性 → 剪贴板”中检查“GlassGloss”的权限。")
             return
         }
         let previousChangeCount = pasteboard.changeCount
-        isCapturingSelection = true
-        for event in [down, up] {
-            event.flags = .maskCommand
-            event.postToPid(pid)
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
+        if !(trusted && pressCopy(in: app)) {
+            guard CGPreflightPostEventAccess() else {
+                showMessage("无法读取当前选区或执行复制。请检查翻译服务对当前阅读器的授权。", offerPermission: true)
+                return
+            }
+            guard let eventSource = CGEventSource(stateID: .privateState),
+                  let down = CGEvent(keyboardEventSource: eventSource, virtualKey: CGKeyCode(kVK_ANSI_C), keyDown: true),
+                  let up = CGEvent(keyboardEventSource: eventSource, virtualKey: CGKeyCode(kVK_ANSI_C), keyDown: false) else {
+                showMessage("无法向当前应用发送复制命令。")
+                return
+            }
+            for event in [down, up] {
+                event.flags = .maskCommand
+                event.postToPid(pid)
+            }
         }
+        isCapturingSelection = true
         Task { @MainActor [weak self] in
             guard let self else { return }
             defer { self.isCapturingSelection = false }
@@ -348,7 +387,7 @@ final class GlassGlossService: NSObject, NSApplicationDelegate, NSWindowDelegate
     @objc func translateSelection(_ pasteboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>) {
         let input = (pasteboard.string(forType: .string) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !input.isEmpty else {
-            error.pointee = "请先选中要翻译的英文句子。"
+            error.pointee = "请先选中要翻译的文字。"
             return
         }
         guard input.count <= 10000 else {
@@ -375,6 +414,14 @@ final class GlassGlossService: NSObject, NSApplicationDelegate, NSWindowDelegate
         showPanel(source: "", message: message, offerPermission: offerPermission)
     }
 
+    static func isChinese(_ text: String) -> Bool {
+        guard text.range(of: #"\p{Han}"#, options: .regularExpression) != nil else { return false }
+        let recognizer = NLLanguageRecognizer()
+        recognizer.languageConstraints = [.english, .simplifiedChinese, .traditionalChinese]
+        recognizer.processString(text)
+        return recognizer.dominantLanguage != .english
+    }
+
     private func translate(_ input: String) {
         task?.cancel()
         session?.cancel()
@@ -382,8 +429,9 @@ final class GlassGlossService: NSObject, NSApplicationDelegate, NSWindowDelegate
         showPanel(source: input)
         task = Task { @MainActor [weak self] in
             guard let self else { return }
-            let from = Locale.Language(identifier: "en")
-            let to = Locale.Language(identifier: "zh-Hans")
+            let chinese = Self.isChinese(input)
+            let from = Locale.Language(identifier: chinese ? "zh-Hans" : "en")
+            let to = Locale.Language(identifier: chinese ? "en" : "zh-Hans")
             let availability = LanguageAvailability(preferredStrategy: .lowLatency)
             let status = await availability.status(from: from, to: to)
             guard !Task.isCancelled else { return }
@@ -394,7 +442,7 @@ final class GlassGlossService: NSObject, NSApplicationDelegate, NSWindowDelegate
             let engine = TranslationSession(installedSource: from, target: to, preferredStrategy: .lowLatency)
             self.session = engine
             do {
-                let response = try await OfflineTextTranslation.translate(input, with: engine)
+                let response = chinese ? try await engine.translate(input).targetText : try await OfflineTextTranslation.translate(input, with: engine)
                 guard !Task.isCancelled else { return }
                 self.translated = response
                 self.panel?.setResult(response)
